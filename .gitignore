@@ -84,9 +84,14 @@ desktop.ini
 # (keep docker-compose.yml + Dockerfile tracked; ignore local overrides)
 docker-compose.override.yml
 
+results/
+reports/
 data/
+!data/processed/gia_cafe_master_full.csv
 CofPred_Lite_DAP391m/CofPred_Lite/data/
 CofPred_Lite_DAP391m/CofPred_Lite/models/
 webapp/
 docs/
+scripts/paper/
 reports/
+CofPred_Lite_DAP391m/
