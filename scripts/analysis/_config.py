@@ -7,13 +7,14 @@ Muc tieu: TAI LAP dung khung danh gia trung thuc trong bai bao
   (INITIAL_FRAC=0.6, STEP=5, HORIZONS=[1,5,21,63]) nhu pipeline ML/DL.
 - Khoa cung mau (align) -> N=1516 de moi bang so sanh dung 1 truc thoi gian.
 """
+import os
 import numpy as np
 import pandas as pd
 
 DATA_PATH    = "data/processed/gia_cafe_master_full.csv"
 TARGET       = "Gia_target"
 INITIAL_FRAC = 0.60
-STEP         = 5
+STEP         = int(os.environ.get("COFPRED_STEP", "5"))   # env COFPRED_STEP=1 -> chay lai o STEP=1 (kiem tra cong suat h=1/5)
 HORIZONS     = [1, 5, 21, 63]
 ANN          = 252            # so ngay giao dich / nam (annual hoa Sharpe)
 

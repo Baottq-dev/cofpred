@@ -155,11 +155,12 @@ def stepm(D, names, block, B, rng, alpha=0.10):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--preds', default='results/preds')
+    _sfx = "" if os.environ.get("COFPRED_STEP", "5") == "5" else "_s" + os.environ["COFPRED_STEP"]
+    ap.add_argument('--preds', default='results/preds' + _sfx)
     ap.add_argument('--h', type=int, nargs='+', default=[1, 5, 21, 63])
     ap.add_argument('--loss', choices=['mse', 'mae'], default='mse')
     ap.add_argument('--benchmark', default='Naive')
-    ap.add_argument('--out', default='results/robustness')
+    ap.add_argument('--out', default='results/robustness' + _sfx)
     ap.add_argument('--B', type=int, default=3000)
     ap.add_argument('--blocks', type=int, nargs='+', default=[5, 10, 20])
     ap.add_argument('--seed', type=int, default=1234)

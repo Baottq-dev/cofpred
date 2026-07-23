@@ -45,6 +45,22 @@ def _da(a, p, prev):
         return float('nan')
     return float(np.mean(np.sign(a[m] - prev[m]) == np.sign(p[m] - prev[m])) * 100)
 
+def _move_ratio(a, p, prev):
+    """E|d_yhat| / E|d_y| : do lon thay doi DUOC DU BAO so voi thay doi THUC TE.
+
+    Tra loi truc tiep cau hoi cua referee: du bao sai phan keo cac learner ve gan
+    random walk, nhung 'gan' la bao nhieu? Ty so ~0 nghia la model gan nhu KHONG
+    du doan thay doi nao (tuc no *la* random walk) -> dong ket qua cua no nen coi
+    la kiem tra tinh nhat quan, khong phai bang chung doc lap.
+    """
+    m = np.isfinite(prev)
+    if int(m.sum()) == 0:
+        return float('nan')
+    den = float(np.mean(np.abs(a[m] - prev[m])))
+    if den <= 0:
+        return float('nan')
+    return float(np.mean(np.abs(p[m] - prev[m])) / den)
+
 def get_mase_denom(ml_csv):
     """Lay mau so MASE d = MAE/MASE tu 1 dong bang ML (uu tien Naive)
     -> dam bao MASE cua MOI model dung CUNG thang do voi nhom ML."""
@@ -83,13 +99,28 @@ def full_metrics(preds_dir, h, d):
             'sMAPE(%)': round(_smape(a, p), 3),
             'MASE':     round(_mase(a, p, d), 3),
             'DA(%)':    round(_da(a, p, prev), 1),
+            'move_ratio': round(_move_ratio(a, p, prev), 3),
         })
     return pd.DataFrame(rows).sort_values('MAE').reset_index(drop=True)
 
 
-def load_losses(preds_dir, h, loss='mae'):
+def read_drop_dates(path):
+    """Doc danh sach ngay can loai (1 ngay/dong, YYYY-MM-DD). Tra ve set Timestamp.
+    Dung cho robustness: loai cac ngay bi danh dau la artifact bien soan gia boi
+    13_price_artifacts.py. KHONG duoc dung de loai ngay theo sai so lon."""
+    if not path:
+        return set()
+    with open(path, encoding='utf-8') as f:
+        return {pd.Timestamp(x.strip()) for x in f if x.strip()}
+
+
+def load_losses(preds_dir, h, loss='mae', drop_dates=None, drop_next_day=True):
     """Doc moi file <MODEL>__h<h>.csv, can chinh theo Ngay giao nhau, tra ve
-    (models, dates, L) voi L shape (T, M) la loss tung diem."""
+    (models, dates, L) voi L shape (T, M) la loss tung diem.
+
+    drop_dates: neu cho, loai moi diem test co ngay MUC TIEU nam trong tap nay.
+    drop_next_day: cung loai ngay giao dich ke tiep, vi mot gia bi loi con lam
+    sai lech ca cu dao chieu ngay sau no."""
     files = sorted(glob.glob(os.path.join(preds_dir, f'*__h{h}.csv')))
     if not files:
         raise SystemExit(f'Khong tim thay file *__h{h}.csv trong {preds_dir}')
@@ -103,6 +134,18 @@ def load_losses(preds_dir, h, loss='mae'):
         series[name] = pd.Series(l.values, index=d['Ngay'].values)
     L = pd.DataFrame(series).dropna(axis=0, how='any')  # giao nhau theo Ngay
     L = L.sort_index()
+    if drop_dates:
+        idx = pd.DatetimeIndex(L.index)
+        bad = idx.isin(list(drop_dates))
+        if drop_next_day:
+            pos = np.where(bad)[0]
+            for p in pos:
+                if p + 1 < len(bad):
+                    bad[p + 1] = True
+        n0 = len(L)
+        L = L.loc[~bad]
+        print(f'[drop] loai {n0 - len(L)} diem test trung ngay artifact '
+              f'(con {len(L)}/{n0})')
     return list(L.columns), L.index.values, L.values
 
 
@@ -178,18 +221,25 @@ def mcs(L, alpha=0.10, B=3000, block=10, seed=1234):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--preds', default='results/preds')
+    _sfx = "" if os.environ.get("COFPRED_STEP", "5") == "5" else "_s" + os.environ["COFPRED_STEP"]
+    ap.add_argument('--preds', default='results/preds' + _sfx)
     ap.add_argument('--h', type=int, required=True)
     ap.add_argument('--loss', choices=['mae','mse'], default='mae')
     ap.add_argument('--alpha', type=float, default=0.10)
     ap.add_argument('--B', type=int, default=3000)
     ap.add_argument('--block', type=int, default=10)
-    ap.add_argument('--out', default='results/robustness')
-    ap.add_argument('--ml_csv', default='results/ML_model/model_comparison_h1_level.csv',
+    ap.add_argument('--out', default='results/robustness' + _sfx)
+    ap.add_argument('--drop_dates', default=None,
+                    help='file 1 ngay/dong: loai cac diem test trung ngay do '
+                         '(robustness artifact gia; xem 13_price_artifacts.py)')
+    ap.add_argument('--tag', default='',
+                    help='hau to ten file dau ra, vd "_noartifact"')
+    ap.add_argument('--ml_csv', default='results/ML_model' + _sfx + '/model_comparison_h1_level.csv',
                     help='bang ML de lay mau so MASE (d) cho nhat quan thang do')
     a = ap.parse_args()
 
-    models, dates, L = load_losses(a.preds, a.h, a.loss)
+    models, dates, L = load_losses(a.preds, a.h, a.loss,
+                                   drop_dates=read_drop_dates(a.drop_dates))
     print(f'[MCS] h={a.h} loss={a.loss} | {len(models)} model | T={L.shape[0]} diem chung '
           f'({pd.Timestamp(dates.min()).date()} -> {pd.Timestamp(dates.max()).date()})')
     rows = mcs(L, alpha=a.alpha, B=a.B, block=a.block)
@@ -199,7 +249,7 @@ def main():
     df = df[['model','status','p_MCS','MAE_or_MSE']].sort_values(
         ['status','MAE_or_MSE'], ascending=[True, True]).reset_index(drop=True)
     os.makedirs(a.out, exist_ok=True)
-    fp = os.path.join(a.out, f'mcs_h{a.h}_{a.loss}.csv')
+    fp = os.path.join(a.out, f'mcs_h{a.h}_{a.loss}{a.tag}.csv')
     df.to_csv(fp, index=False)
     print('\n=== KET QUA MCS (alpha={:.2f}) ==='.format(a.alpha))
     print(df.to_string(index=False))
@@ -208,6 +258,11 @@ def main():
     print(f'-> luu: {fp}')
 
     # --- BO SUNG: bang FULL-METRIC (chi phu thuoc horizon, khong phu thuoc --loss) ---
+    # BO QUA khi dang chay bien the robustness: full_metrics() KHONG doc drop_dates,
+    # nen neu ghi ra se de len file chinh mot bang tinh tren tap ngay khac.
+    if a.tag or a.drop_dates:
+        print('[skip] bo qua full_metrics (dang chay bien the robustness)')
+        return
     try:
         d = get_mase_denom(a.ml_csv)
         fm = full_metrics(a.preds, a.h, d)

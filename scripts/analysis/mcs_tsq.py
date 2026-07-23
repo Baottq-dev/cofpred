@@ -137,13 +137,14 @@ def mcs_tsq(L, alpha=0.10, B=3000, block=10, seed=1234):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--preds', default='results/preds')
+    _sfx = "" if os.environ.get("COFPRED_STEP", "5") == "5" else "_s" + os.environ["COFPRED_STEP"]
+    ap.add_argument('--preds', default='results/preds' + _sfx)
     ap.add_argument('--h', type=int, required=True)
     ap.add_argument('--loss', choices=['mae','mse'], default='mae')
     ap.add_argument('--alpha', type=float, default=0.10)
     ap.add_argument('--B', type=int, default=3000)
     ap.add_argument('--block', type=int, default=10)
-    ap.add_argument('--out', default='results/robustness')
+    ap.add_argument('--out', default='results/robustness' + _sfx)
     a = ap.parse_args()
 
     models, dates, L = load_losses(a.preds, a.h, a.loss)
