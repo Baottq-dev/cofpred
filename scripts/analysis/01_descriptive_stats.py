@@ -43,6 +43,69 @@ def desc(x):
                 JB=jb, JB_p=jbp)
 
 
+def flat_runs(is_flat):
+    """Do dai cac chuoi ngay LIEN TIEP khong doi gia (run-length encoding)."""
+    runs, cur = [], 0
+    for v in np.asarray(is_flat, dtype=bool):
+        if v:
+            cur += 1
+        elif cur:
+            runs.append(cur); cur = 0
+    if cur:
+        runs.append(cur)
+    return np.asarray(runs, dtype=int)
+
+
+def price_updating_diagnostic(df):
+    """Chan doan quy trinh CAP NHAT GIA (referee point: gia khao sat co the bi 'dan').
+
+    Bang 1 cho median log-return = 0.0000 -> dau hieu mot ty le dang ke ngay co gia
+    KHONG DOI. Neu ty le do lon, hanh vi 'gan random walk' mot phan la ARTIFACT cua
+    quy trinh cong bo gia chu khong phai bang chung hieu qua thi truong. Chan doan nay
+    phai nam o Muc 2, khong phai day xuong Limitations.
+    """
+    rows = []
+    series = [("Domestic (target)", df[TARGET])]
+    for c in ["london_vnd_kg", "london_vnd_kg_lag1"]:
+        if c in df.columns:
+            series.append((f"London ({c})", df[c]))
+            break
+
+    for name, s in series:
+        s = pd.Series(s).dropna().astype(float)
+        d = s.diff().dropna()
+        n = len(d)
+        flat = (d == 0)
+        runs = flat_runs(flat)
+        rows.append(dict(
+            series=name, N_changes=n,
+            zero_change_days=int(flat.sum()),
+            zero_change_pct=round(100.0 * flat.sum() / n, 2),
+            n_flat_runs=int(len(runs)),
+            flat_run_mean=round(float(runs.mean()), 2) if len(runs) else 0.0,
+            flat_run_median=float(np.median(runs)) if len(runs) else 0.0,
+            flat_run_max=int(runs.max()) if len(runs) else 0,
+            flat_run_ge2_pct=round(100.0 * float((runs >= 2).sum()) / len(runs), 2) if len(runs) else 0.0,
+        ))
+    out = pd.DataFrame(rows)
+    out.to_csv("results/statistical/price_updating.csv", index=False)
+
+    print("\n=== PRICE-UPDATING DIAGNOSTIC (ngay dung gia / flat runs) ===")
+    print(out.to_string(index=False))
+
+    # phan bo do dai flat-run cua chuoi muc tieu
+    d = pd.Series(df[TARGET]).dropna().astype(float).diff().dropna()
+    runs = flat_runs(d == 0)
+    if len(runs):
+        vc = pd.Series(runs).value_counts().sort_index()
+        dist = pd.DataFrame({"run_length": vc.index, "count": vc.values})
+        dist["pct_of_runs"] = (100.0 * dist["count"] / dist["count"].sum()).round(2)
+        dist.to_csv("results/statistical/price_flat_run_dist.csv", index=False)
+        print("\n--- Phan bo do dai chuoi ngay dung gia (target) ---")
+        print(dist.to_string(index=False))
+    return out
+
+
 def main():
     df = load_master()
     df = df.dropna(subset=[TARGET]).copy()
@@ -84,7 +147,11 @@ def main():
     cols = ["ret"] + [c for c in (_resolve(df, n) for n in EXO_DESC) if c]
     print(df[cols].corr().round(3).to_string())
 
-    print("\n[done] -> results/statistical/descriptive_stats.csv , results/statistical/stationarity.csv")
+    # --- Chan doan quy trinh cap nhat gia (ngay dung gia / flat runs) ---
+    price_updating_diagnostic(df)
+
+    print("\n[done] -> results/statistical/descriptive_stats.csv , results/statistical/stationarity.csv , "
+          "results/statistical/price_updating.csv , results/statistical/price_flat_run_dist.csv")
 
 
 if __name__ == "__main__":

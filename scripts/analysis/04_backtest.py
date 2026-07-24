@@ -37,6 +37,14 @@ def make_logit():
 
 def signals_blockwise(df, features, horizon):
     """Sinh tin hieu Long/Flat theo khoi h ngay KHONG chong lap (khong look-ahead).
+
+    LUOI: last-anchored, giong het phan con lai cua bai
+        sorted(range(n-1-h, start-1, -h))
+    Buoc = horizon (khong phai STEP=5) de cac khoi khong chong lap, nhung diem
+    NEO tu CUOI chuoi nhu moi bang khac. Ban truoc dung range(start, n-h, h),
+    tuc luoi tien/neo-dau -- roi hoan toan khoi luoi cua bai o h=5 (0 ngay chung),
+    dung y cai loi ma bai danh ca mot muc de len an.
+
     Tra ve (dates, block_log_returns_thuc, signals[0/1])."""
     d, have = align_frame(df, features)
     price = d[TARGET].astype(float).values
@@ -45,24 +53,30 @@ def signals_blockwise(df, features, horizon):
     n = len(d)
     start = int(n * INITIAL_FRAC)
     ds, rets, sigs = [], [], []
-    dd = start
-    while dd < n - horizon:
+    for dd in sorted(range(n - 1 - horizon, start - 1, -horizon)):
         tr = dd - horizon + 1
-        if tr > 20:
-            ytr = (price[horizon:tr + horizon] > price[:tr]).astype(int)
-            if len(np.unique(ytr)) >= 2:
-                m = make_logit(); m.fit(X[:tr], ytr)
-                sig = int(m.predict_proba(X[[dd]])[0, 1] > 0.5)
-            else:
-                sig = 0
-            block_ret = float(np.log(price[dd + horizon] / price[dd]))
-            ds.append(dates[dd]); rets.append(block_ret); sigs.append(sig)
-        dd += horizon                       # khoi KHONG chong lap
+        if tr <= 20:
+            continue
+        ytr = (price[horizon:tr + horizon] > price[:tr]).astype(int)
+        if len(np.unique(ytr)) >= 2:
+            m = make_logit(); m.fit(X[:tr], ytr)
+            sig = int(m.predict_proba(X[[dd]])[0, 1] > 0.5)
+        else:
+            sig = 0
+        block_ret = float(np.log(price[dd + horizon] / price[dd]))
+        ds.append(dates[dd]); rets.append(block_ret); sigs.append(sig)
     return np.array(ds), np.array(rets), np.array(sigs)
 
 
-def metrics(block_ret, sig, horizon):
-    strat = sig * block_ret                 # log-return chien luoc theo khoi
+def metrics(block_ret, sig, horizon, cost_bps=0.0):
+    """cost_bps: phi giao dich mot chieu (diem co ban) tru MOI LAN DOI vi the.
+    Vao roi ra la hai chieu -> tru 2x. Bat dau tu vi the flat."""
+    sig = np.asarray(sig, int)
+    strat = sig * np.asarray(block_ret, float)
+    if cost_bps:
+        prev = np.concatenate(([0], sig[:-1]))
+        n_switch = np.abs(sig - prev)               # 1 khi vao hoac ra
+        strat = strat - n_switch * (cost_bps / 1e4)
     equity = np.cumprod(np.exp(strat))
     total = float(equity[-1] - 1.0) if len(equity) else float("nan")
     n_blk = len(strat)
@@ -89,8 +103,12 @@ def permutation_test(block_ret, sig, horizon, n_perm=2000, seed=42):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--horizons", type=int, nargs="+", default=[5, 10])
+    # h=5 va h=21 deu thuoc bo horizon cua bai. Ban truoc mac dinh [5,10]:
+    # h=10 khong thuoc {1,5,21,63} va chua bao gio duoc giai thich trong bai.
+    ap.add_argument("--horizons", type=int, nargs="+", default=[5, 21])
     ap.add_argument("--n_perm", type=int, default=2000)
+    ap.add_argument("--cost_bps", type=float, nargs="+", default=[0.0, 10.0, 50.0],
+                    help="phi mot chieu (bps) tru moi lan doi vi the")
     a = ap.parse_args()
 
     df = load_master()
@@ -99,17 +117,25 @@ def main():
         ds, ret, sig = signals_blockwise(df, F18, h)
         if len(ret) == 0:
             print(f"[bo qua] h={h}: khong du du lieu"); continue
-        strat, equity, total, sharpe, mdd = metrics(ret, sig, h)
+        n_switch = int(np.abs(np.asarray(sig, int) -
+                              np.concatenate(([0], np.asarray(sig, int)[:-1]))).sum())
         obs, perm, pval = permutation_test(ret, sig, h, n_perm=a.n_perm)
-        rows.append(dict(horizon=h, n_blocks=len(ret), n_long=int(sig.sum()),
-                         total_return_pct=round(total * 100, 1),
-                         sharpe_ann=round(sharpe, 2), max_drawdown_pct=round(mdd * 100, 1),
-                         perm_p=round(pval, 4)))
-        pd.DataFrame({"date": ds, "equity": equity, "strat_logret": strat,
-                      "signal": sig}).to_csv(f"results/backtest/backtest_h{h}_equity.csv", index=False)
+        for c in a.cost_bps:
+            strat, equity, total, sharpe, mdd = metrics(ret, sig, h, cost_bps=c)
+            rows.append(dict(horizon=h, cost_bps=c, n_blocks=len(ret),
+                             n_long=int(np.sum(sig)), n_switch=n_switch,
+                             total_return_pct=round(total * 100, 1),
+                             sharpe_ann=round(sharpe, 2),
+                             max_drawdown_pct=round(mdd * 100, 1),
+                             perm_p=round(pval, 4)))
+            print(f"h={h:2d} cost={c:4.0f}bps: total={total*100:+8.1f}%  "
+                  f"Sharpe={sharpe:5.2f}  MDD={mdd*100:6.1f}%  perm_p={pval:.4f}  "
+                  f"(blocks={len(ret)}, long={int(np.sum(sig))}, switches={n_switch})")
+            if c == 0.0:
+                pd.DataFrame({"date": ds, "equity": equity, "strat_logret": strat,
+                              "signal": sig}).to_csv(
+                    f"results/backtest/backtest_h{h}_equity.csv", index=False)
         pd.DataFrame({"perm_sum": perm}).to_csv(f"results/backtest/backtest_h{h}_perm.csv", index=False)
-        print(f"h={h:2d}: total={total*100:+.1f}%  Sharpe={sharpe:.2f}  "
-              f"MDD={mdd*100:.1f}%  perm_p={pval:.4f}  (n_blocks={len(ret)})")
     out = pd.DataFrame(rows)
     out.to_csv("results/backtest/backtest.csv", index=False)
     print("\n[done] -> results/backtest/backtest.csv (+ equity/perm per horizon)")

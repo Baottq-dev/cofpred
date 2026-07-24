@@ -47,20 +47,21 @@ def signals_blockwise(df, features, horizon):
     dates = pd.to_datetime(d["Ngay"]).values if "Ngay" in d.columns else np.arange(len(d))
     n = len(d)
     start = int(n * INITIAL_FRAC)
+    # LUOI: last-anchored, khop voi 04_backtest.py va voi toan bo phan con lai cua
+    # bai. Buoc = horizon de cac khoi khong chong lap, nhung NEO tu CUOI chuoi.
     ds, px, rets, sigs = [], [], [], []
-    dd = start
-    while dd < n - horizon:
+    for dd in sorted(range(n - 1 - horizon, start - 1, -horizon)):
         tr = dd - horizon + 1
-        if tr > 20:
-            ytr = (price[horizon:tr + horizon] > price[:tr]).astype(int)
-            if len(np.unique(ytr)) >= 2:
-                m = make_logit(); m.fit(X[:tr], ytr)
-                sig = int(m.predict_proba(X[[dd]])[0, 1] > 0.5)
-            else:
-                sig = 0
-            ds.append(dates[dd]); px.append(price[dd])
-            rets.append(float(np.log(price[dd + horizon] / price[dd]))); sigs.append(sig)
-        dd += horizon
+        if tr <= 20:
+            continue
+        ytr = (price[horizon:tr + horizon] > price[:tr]).astype(int)
+        if len(np.unique(ytr)) >= 2:
+            m = make_logit(); m.fit(X[:tr], ytr)
+            sig = int(m.predict_proba(X[[dd]])[0, 1] > 0.5)
+        else:
+            sig = 0
+        ds.append(dates[dd]); px.append(price[dd])
+        rets.append(float(np.log(price[dd + horizon] / price[dd]))); sigs.append(sig)
     return (np.array(ds), np.array(px, float), np.array(rets, float), np.array(sigs, int))
 
 
@@ -88,7 +89,7 @@ def dca_vs_signal(px, sig):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--horizons", type=int, nargs="+", default=[5, 10])
+    ap.add_argument("--horizons", type=int, nargs="+", default=[5, 21])
     a = ap.parse_args()
 
     df = load_master()
