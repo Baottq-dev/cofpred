@@ -47,12 +47,12 @@ sys.path.insert(0, os.path.join(_HERE, "..", "analysis"))
 sys.path.insert(0, _HERE)
 from _config import (load_master, align_frame, TARGET,        # noqa: E402
                      INITIAL_FRAC, STEP, HORIZONS, F18)
-from export_preds import save_preds                            # noqa: E402
+from export_preds import save_preds, results_sfx              # noqa: E402
 
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel  # noqa: E402
 from statsmodels.tsa.forecasting.theta import ThetaModel        # noqa: E402
 
-PREDS_DIR = "results/preds"
+PREDS_DIR = "results/preds" + results_sfx()   # '' khi STEP=5; '_s1' khi COFPRED_STEP=1
 
 
 def forecast_ets(hist, h):

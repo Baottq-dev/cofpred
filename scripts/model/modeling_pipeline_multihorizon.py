@@ -41,8 +41,10 @@ print('xgboost:', HAS_XGB, '| lightgbm:', HAS_LGB, '| statsmodels:', HAS_SM)
 
 import sys
 sys.path.insert(0, r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\scripts\\model")  # noi de export_preds.py
-from export_preds import save_preds
-PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds"
+from export_preds import save_preds, results_sfx, cofpred_step
+_SFX = results_sfx()   # '' khi STEP=5 (giu duong dan cu); '_s1' khi COFPRED_STEP=1
+PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds" + _SFX
+ML_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\ML_model" + _SFX
 
 
 CSV_PATH = 'E:\FPT\AI\SEM8_AI\DAP391m\project\CofPred\data\processed\gia_cafe_master_full.csv'
@@ -224,7 +226,7 @@ for HORIZON in [1, 5, 21, 63]:
 
 
 
-        INITIAL, STEP = 0.6, 5      # STEP = nhip lay diem test (giam chong lap), KHONG phai chan troi
+        INITIAL, STEP = 0.6, cofpred_step()   # STEP = nhip lay diem test (env COFPRED_STEP=1 de chay lai o STEP=1)
         results_blocks = {}
         n = len(X); start = int(n * INITIAL)
 
@@ -290,22 +292,27 @@ for HORIZON in [1, 5, 21, 63]:
                 'DA(%)': directional_accuracy(a[msk], p[msk], anc[msk]),
             })
         res = pd.DataFrame(rows).sort_values('RMSE').reset_index(drop=True)
-        os.makedirs("E:\\FPT\AI\\SEM8_AI\\DAP391m\\project\CofPred\\results\\ML_model", exist_ok=True)
-        res.to_csv(f'E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\ML_model\\model_comparison_h{HORIZON}_{TARGET_MODE}.csv', index=False)
+        os.makedirs(ML_DIR, exist_ok=True)
+        res.to_csv(os.path.join(ML_DIR, f'model_comparison_h{HORIZON}_{TARGET_MODE}.csv'), index=False)
         print(f'=== Chan troi {HORIZON_NAME} (h={HORIZON}, n={len(EVAL)} diem test) ===')
         print(res.to_string())
 
 
 
         from export_preds import save_preds
-        idx = list(price.index)                          # DatetimeIndex chuoi gia da align (1516)
-        posmap = {dd: i for i, dd in enumerate(idx)}
-        for name, blk in results_blocks.items():
-            if name == 'SVR' and TARGET_MODE == 'level':
-                continue    # SVR-RBF chi giu preds mode 'delta' (level bi tru dep do khong ngoai suy)
-            b = blk.reindex(EVAL).dropna(subset=['pred'])
-            tdates = [idx[posmap[od] + HORIZON] for od in b.index]
-            save_preds(name, HORIZON, tdates, b['y_true'], b['pred'], anchor=b['anchor'], outdir=PREDS_DIR)
+        # === B1: XUAT preds tren parameterization SAI PHAN (delta) cho MOI model ML ===
+        # Chuoi gia la I(1) (ADF/KPSS) -> du bao sai phan bac 1 la dac ta DUNG, nhat quan
+        # voi ARIMA (d=1) va benchmark Naive (random walk). Bo cach cu (level ghi de delta)
+        # de moi ML (Ridge..kNN, SVR) deu bao cao tren cung mot chuan. Ban 'level' van duoc
+        # tinh & luu o model_comparison_h*_level.csv de dung cho bang APPENDIX robustness,
+        # nhung KHONG xuat vao results/preds/ (khong dua vao MCS/DM chinh).
+        if TARGET_MODE == 'delta':
+            idx = list(price.index)                          # DatetimeIndex chuoi gia da align (1516)
+            posmap = {dd: i for i, dd in enumerate(idx)}
+            for name, blk in results_blocks.items():
+                b = blk.reindex(EVAL).dropna(subset=['pred'])
+                tdates = [idx[posmap[od] + HORIZON] for od in b.index]
+                save_preds(name, HORIZON, tdates, b['y_true'], b['pred'], anchor=b['anchor'], outdir=PREDS_DIR)
 
         best = res.iloc[0]['Model']   # lay best model sau khi vong for ket thuc
         bb = results_blocks[best].reindex(EVAL)
@@ -316,7 +323,7 @@ for HORIZON in [1, 5, 21, 63]:
         plt.plot(EVAL, nn['pred'],    label='Naive', color='tab:blue', lw=0.7, alpha=0.6)
         plt.title(f'Du bao vs thuc te - {best} - chan troi {HORIZON_NAME} (mode={TARGET_MODE})')
         plt.ylabel('Gia (VND/kg)'); plt.legend(); plt.tight_layout()
-        plt.savefig(f'E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\ML_model\\forecast_best_h{HORIZON}_{TARGET_MODE}.png', dpi=120)
+        plt.savefig(os.path.join(ML_DIR, f'forecast_best_h{HORIZON}_{TARGET_MODE}.png'), dpi=120)
         plt.close()   # giai phong memory, khong goi tkinter
 
 
@@ -334,7 +341,7 @@ for HORIZON in [1, 5, 21, 63]:
         if imp is not None:
             fi = pd.Series(imp, index=FEATURES).sort_values()
             fi.plot(kind='barh', figsize=(8,7), title=f'Feature importance - {imp_name} (h={HORIZON})')
-            plt.tight_layout(); plt.savefig(f'E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\ML_model\\feature_importance_h{HORIZON}_{TARGET_MODE}.png', dpi=120); plt.close()
+            plt.tight_layout(); plt.savefig(os.path.join(ML_DIR, f'feature_importance_h{HORIZON}_{TARGET_MODE}.png'), dpi=120); plt.close()
             print(fi.sort_values(ascending=False))
         else:
             print('Model', imp_name, 'khong co feature_importances_')

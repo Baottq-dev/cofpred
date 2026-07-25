@@ -34,16 +34,19 @@ warnings.filterwarnings("ignore")
 
 import sys
 sys.path.insert(0, r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\scripts\\model")  # noi de export_preds.py
-from export_preds import save_preds
-PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds"
+from export_preds import save_preds, results_sfx, cofpred_step
+from dl_ensemble import run_seed_ensemble, SEEDS_DEFAULT
+_SFX = results_sfx()   # '' khi STEP=5 (giu duong dan cu); '_s1' khi COFPRED_STEP=1
+PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds" + _SFX
+PREDS_SEED_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds_seeds" + _SFX
 
 DATA_PATH    = "data/processed/gia_cafe_master_full.csv"
 TARGET       = "Gia_target"
 DATE_COL     = "date"
 HORIZONS     = [1, 5, 21, 63]
 INITIAL_FRAC = 0.6
-STEP         = 5
-OUT_DIR      = "E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\"
+STEP         = cofpred_step()
+OUT_DIR      = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model" + _SFX + "\\"
 
 def _now(): return time.strftime("%H:%M:%S")
 
@@ -78,9 +81,9 @@ def dm_test(em, en, h=1):
     p  = 2*(1 - 0.5*(1 + erf(abs(dm)/sqrt(2))))
     return float(dm), float(p)
 
-def run_lstm_gru(df, horizons, rows, refit_every=1):
+def run_lstm_gru(df, horizons, rows, refit_every=1, seeds=SEEDS_DEFAULT, stability_rows=None):
     print("\n" + "="*60)
-    print("LSTM / GRU  (UNIVARIATE, can khop walk-forward)")
+    print(f"LSTM / GRU  (UNIVARIATE, can khop walk-forward, ENSEMBLE {len(seeds)} seed)")
     print("="*60)
     try:
         from neuralforecast import NeuralForecast
@@ -103,6 +106,9 @@ def run_lstm_gru(df, horizons, rows, refit_every=1):
     _d2v = {int(i): float(serie[int(i)]) for i in range(N)}
     model_specs = [("LSTM", LSTM), ("GRU", GRU)]
 
+    if stability_rows is None:
+        stability_rows = []
+
     for h in horizons:
         n_windows = len(range(start, N - h, STEP))
         print(f"\n[{_now()}] LSTM/GRU h={h}  n_windows={n_windows} "
@@ -110,58 +116,50 @@ def run_lstm_gru(df, horizons, rows, refit_every=1):
         for tag, Cls in model_specs:
             t0 = time.time()
             try:
-                mdl = Cls(h=h, input_size=max(2*h,30), max_steps=500,
-                          encoder_hidden_size=128, scaler_type="robust",
-                          accelerator=_accel, devices=_devices,
-                          enable_progress_bar=False, enable_model_summary=False)
-                nf = NeuralForecast(models=[mdl], freq=1)
-                if refit_every and refit_every > 0:
-                    try:
-                        cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP,
-                                                 refit=refit_every, verbose=False)
-                    except Exception as _e:
-                        print(f"  [warn] {tag} refit loi ({type(_e).__name__}); fit 1 lan.", flush=True)
-                        cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP, verbose=False)
-                else:
-                    cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP, verbose=False)
-
-                cv_h = (cv.sort_values("ds").groupby("cutoff", sort=False).tail(1).reset_index(drop=True))
-                if tag not in cv_h.columns:
-                    print(f"  [!] khong thay cot {tag} trong ket qua CV", flush=True); continue
-                m  = cv_h[tag].notna() & cv_h["y"].notna()
-                yt = cv_h.loc[m,"y"].values.astype(float)
-                yp = cv_h.loc[m,tag].values.astype(float)
-                yn = cv_h.loc[m,"cutoff"].map(_d2v).values.astype(float)
-                ok = ~np.isnan(yn); yt,yp,yn = yt[ok],yp[ok],yn[ok]
-                cut = cv_h.loc[m,"cutoff"].values.astype(int)[ok]   # cutoff = chi so goc (o)
-                dts = pd.to_datetime(df[DATE_COL].values[cut + h])   # diem du bao = o+h
-                save_preds(tag, h, dts, yt, yp, outdir=PREDS_DIR)    # tag = "LSTM" hoac "GRU"
+                out = run_seed_ensemble(
+                    Cls, tag, h, long, n_windows, STEP, seeds, refit_every,
+                    _accel, _devices, dict(encoder_hidden_size=128),
+                    serie, df[DATE_COL].values, PREDS_DIR, PREDS_SEED_DIR,
+                    stability_rows)
+                if out is None:
+                    continue
+                yt, yp, yn = out["yt"], out["yp"], out["yn"]
                 mm=float(np.mean(np.abs(yt-yp))); nm=float(np.mean(np.abs(yt-yn)))
                 rm=float(np.sqrt(np.mean((yt-yp)**2)))
                 da=float(np.mean(np.sign(yt-yn)==np.sign(yp-yn)))
                 dm,p=dm_test(yt-yp, yt-yn, h=h)
-                rows.append(dict(model=tag,h=h,n=int(len(yt)),MAE=round(mm,1),
+                rows.append(dict(model=tag,h=h,n=int(len(yt)),n_seeds=len(seeds),
+                                 MAE=round(mm,1),
                                  MAE_naive=round(nm,1),
                                  dMAE_pct=round(100*(mm/nm-1),2) if nm>0 else None,
                                  RMSE=round(rm,1),DA=round(da,3),DM=round(dm,3),DM_p=round(p,4)))
-                print(f"  {tag:6s} h={h:2d}: MAE={mm:9.1f}  Naive={nm:9.1f}  "
-                      f"dMAE%={100*(mm/nm-1):+6.2f}  DA={da:.3f}  DM_p={p:.4f}  n={len(yt)}  "
-                      f"({time.time()-t0:.1f}s)", flush=True)
+                print(f"    -> tong {time.time()-t0:.1f}s cho {len(seeds)} seed", flush=True)
             except Exception as e:
                 print(f"  => LOI {tag} h={h}: {type(e).__name__}: {e}", flush=True)
+    return stability_rows
 
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--horizons",type=int,nargs="+",default=HORIZONS)
     ap.add_argument("--refit_every",type=int,default=1,
                     help="1=true expanding refit moi origin (mac dinh); 0=fit 1 lan (nhanh)")
+    ap.add_argument("--seeds",type=int,default=5,
+                    help="so seed cho ensemble (mac dinh 5); du bao duoc TRUNG BINH qua cac seed")
     a=ap.parse_args()
+    seeds = list(range(1, a.seeds + 1))
     print(f"[{_now()}] Load..."); df=load_data()
-    rows=[]
-    run_lstm_gru(df, a.horizons, rows, a.refit_every)
+    print(f"[ensemble] seeds = {seeds}", flush=True)
+    rows=[]; stability=[]
+    run_lstm_gru(df, a.horizons, rows, a.refit_every, seeds=seeds, stability_rows=stability)
     out=pd.DataFrame(rows)
     os.makedirs(OUT_DIR, exist_ok=True)
     out.to_csv(OUT_DIR+"lstm_gru_comparison.csv", index=False)
+    if stability:
+        st = pd.DataFrame(stability)
+        fp = OUT_DIR + "dl_seed_stability_lstm_gru.csv"
+        st.to_csv(fp, index=False)
+        print(f"[done] -> {fp}")
+        print(st.to_string(index=False))
     print(f"\n[done] -> {OUT_DIR}lstm_gru_comparison.csv")
     print(out.to_string(index=False))
 

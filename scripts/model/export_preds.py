@@ -40,6 +40,19 @@ import numpy as np
 import pandas as pd
 
 
+def cofpred_step(default=5):
+    """Buoc walk-forward (STEP). Doc tu env COFPRED_STEP; mac dinh 5 (giu nguyen hanh vi cu).
+    Dat COFPRED_STEP=1 de chay lai o STEP=1 (kiem tra cong suat o h=1/5)."""
+    return int(os.environ.get("COFPRED_STEP", str(default)))
+
+
+def results_sfx():
+    """Hau to duong dan khi chay STEP != 5 (vd '_s1'); RONG khi STEP=5 -> KHONG doi duong dan cu.
+    Dung de tach output cua lan chay STEP=1 khoi ket qua STEP=5 (nguon su that hien tai)."""
+    step = os.environ.get("COFPRED_STEP", "5")
+    return "" if step == "5" else f"_s{step}"
+
+
 def save_preds(model, h, dates, y_true, y_pred, anchor=None, outdir='results/preds'):
     """Ghi results/preds/<model>__h<h>.csv voi cot Ngay,y_true,pred[,anchor]."""
     os.makedirs(outdir, exist_ok=True)

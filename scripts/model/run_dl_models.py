@@ -25,15 +25,20 @@ from math import erf, sqrt
 warnings.filterwarnings("ignore")
 import sys
 sys.path.insert(0, r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\scripts\\model")  # noi de export_preds.py
-from export_preds import save_preds
-PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds"
+from export_preds import save_preds, results_sfx, cofpred_step
+from dl_ensemble import run_seed_ensemble, SEEDS_DEFAULT
+_SFX = results_sfx()   # '' khi STEP=5 (giu duong dan cu); '_s1' khi COFPRED_STEP=1
+PREDS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds" + _SFX
+PREDS_SEED_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\preds_seeds" + _SFX
+DL_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model" + _SFX + "\\"
+TS_DIR = r"E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\TS_model" + _SFX + "\\"
 
 DATA_PATH    = "data/processed/gia_cafe_master_full.csv"
 TARGET       = "Gia_target"
 DATE_COL     = "date"
 HORIZONS     = [1, 5, 21, 63]
 INITIAL_FRAC = 0.6
-STEP         = 5
+STEP         = cofpred_step()
 
 def _now(): return time.strftime("%H:%M:%S")
 
@@ -75,9 +80,9 @@ def dm_test(em, en, h=1):
 # ============================================================
 # A) NHITS + NBEATSx  -- UNIVARIATE, CAN KHOP
 # ============================================================
-def run_nhits_nbeatsx(df, horizons, rows, refit_every=0):
+def run_nhits_nbeatsx(df, horizons, rows, refit_every=0, seeds=SEEDS_DEFAULT, stability_rows=None):
     print("\n" + "="*60)
-    print("A) NHITS / NBEATSx  (UNIVARIATE, can khop walk-forward)")
+    print(f"A) NHITS / NBEATSx  (UNIVARIATE, can khop walk-forward, ENSEMBLE {len(seeds)} seed)")
     print("="*60)
     try:
         from neuralforecast import NeuralForecast
@@ -98,58 +103,41 @@ def run_nhits_nbeatsx(df, horizons, rows, refit_every=0):
     if _use_gpu: _torch.set_float32_matmul_precision("high")
     print(f"[device] CUDA={_use_gpu} -> accelerator='{_accel}'", flush=True)
 
+    if stability_rows is None:
+        stability_rows = []
+    model_specs = [("NHITS", NHITS, dict(n_blocks=[1,1,1])),
+                   ("NBEATSx", NBEATSx, dict())]
+
     for h in horizons:
-        t0 = time.time()
         if h == 1:
             print("  [skip] NHITS/NBEATSx khong ho tro h=1", flush=True); continue
         n_windows = len(range(start, N - h, STEP))
         print(f"\n[{_now()}] NHITS+NBEATSx h={h}  n_windows={n_windows} "
               f"(cutoff som nhat ~ index {N - h - (n_windows-1)*STEP}, start={start})", flush=True)
-        try:
-            models = [
-                NHITS(h=h, input_size=max(2*h,30), max_steps=500, n_blocks=[1,1,1],
-                      scaler_type="robust", accelerator=_accel, devices=_devices,
-                      enable_progress_bar=False, enable_model_summary=False),
-                NBEATSx(h=h, input_size=max(2*h,30), max_steps=500,
-                        scaler_type="robust", accelerator=_accel, devices=_devices,
-                        enable_progress_bar=False, enable_model_summary=False),
-            ]
-            nf = NeuralForecast(models=models, freq=1)   # freq nguyen
-            if refit_every and refit_every > 0:
-                try:
-                    cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP,
-                                             refit=refit_every, verbose=False)
-                except Exception as _e:
-                    print(f"  [warn] refit loi ({type(_e).__name__}); fit 1 lan.", flush=True)
-                    cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP, verbose=False)
-            else:
-                cv = nf.cross_validation(df=long, n_windows=n_windows, step_size=STEP, verbose=False)
-
-            cv_h = (cv.sort_values("ds").groupby("cutoff", sort=False).tail(1).reset_index(drop=True))
-            _d2v = {int(i): float(serie[int(i)]) for i in range(N)}
-            for tag in ["NHITS", "NBEATSx"]:
-                if tag not in cv_h.columns: continue
-                m  = cv_h[tag].notna() & cv_h["y"].notna()
-                yt = cv_h.loc[m,"y"].values.astype(float)
-                yp = cv_h.loc[m,tag].values.astype(float)
-                yn = cv_h.loc[m,"cutoff"].map(_d2v).values.astype(float)
-                ok = ~np.isnan(yn); yt,yp,yn = yt[ok],yp[ok],yn[ok]
-                cut = cv_h.loc[m,"cutoff"].values.astype(int)[ok]   # cutoff = chi so goc (o)
-                dts = pd.to_datetime(df[DATE_COL].values[cut + h])  # diem du bao = o+h
-                save_preds(tag, h, dts, yt, yp, outdir=PREDS_DIR)
+        for tag, Cls, extra_kw in model_specs:
+            t0 = time.time()
+            try:
+                out = run_seed_ensemble(
+                    Cls, tag, h, long, n_windows, STEP, seeds, refit_every,
+                    _accel, _devices, extra_kw,
+                    serie, df[DATE_COL].values, PREDS_DIR, PREDS_SEED_DIR,
+                    stability_rows)
+                if out is None:
+                    continue
+                yt, yp, yn = out["yt"], out["yp"], out["yn"]
                 mm=float(np.mean(np.abs(yt-yp))); nm=float(np.mean(np.abs(yt-yn)))
                 rm=float(np.sqrt(np.mean((yt-yp)**2)))
                 da=float(np.mean(np.sign(yt-yn)==np.sign(yp-yn)))
                 dm,p=dm_test(yt-yp, yt-yn, h=h)
-                rows.append(dict(model=tag,h=h,n=int(len(yt)),MAE=round(mm,1),
+                rows.append(dict(model=tag,h=h,n=int(len(yt)),n_seeds=len(seeds),
+                                 MAE=round(mm,1),
                                  MAE_naive=round(nm,1),
                                  dMAE_pct=round(100*(mm/nm-1),2) if nm>0 else None,
                                  RMSE=round(rm,1),DA=round(da,3),DM=round(dm,3),DM_p=round(p,4)))
-                print(f"  {tag:8s} h={h:2d}: MAE={mm:9.1f}  Naive={nm:9.1f}  "
-                      f"dMAE%={100*(mm/nm-1):+6.2f}  DA={da:.3f}  DM_p={p:.4f}  n={len(yt)}", flush=True)
-            print(f"  => OK {time.time()-t0:.1f}s", flush=True)
-        except Exception as e:
-            print(f"  => LOI h={h}: {type(e).__name__}: {e}", flush=True)
+                print(f"    -> tong {time.time()-t0:.1f}s cho {len(seeds)} seed", flush=True)
+            except Exception as e:
+                print(f"  => LOI {tag} h={h}: {type(e).__name__}: {e}", flush=True)
+    return stability_rows
 
 # ============================================================
 # B) Chronos zero-shot  (GIU NGUYEN - da chay dung)
@@ -182,7 +170,8 @@ def run_chronos_all(serie, horizons, rows, context=512, dates=None):
             yt=np.array(yt);yp=np.array(yp);yn=np.array(yn);base=np.array(base)
             if dates is not None:                                  # >>> FIX: xuat preds Chronos (ngay MUC TIEU d+h)
                 dts=pd.to_datetime(np.asarray(dates)[np.array(origins)+h])
-                save_preds("Chronos", h, dts, yt, yp, outdir=PREDS_DIR)
+                # anchor = gia tai goc d -> cho phep tinh DA(%) va ty so |dy_hat|/|dy|
+                save_preds("Chronos", h, dts, yt, yp, anchor=yn, outdir=PREDS_DIR)
             mm=float(np.mean(np.abs(yt-yp)));nm=float(np.mean(np.abs(yt-yn)))
             rm=float(np.sqrt(np.mean((yt-yp)**2)))
             da=float(np.mean(np.sign(yt-base)==np.sign(yp-base)))
@@ -205,20 +194,32 @@ def main():
     ap.add_argument("--refit_every",type=int,default=1,
                 help="1=TRUE expanding: refit moi origin (dung protocol, cham); "
                      "k>1 = refit moi k origin; 0 = fit 1 lan (pseudo, nhanh)")
+    ap.add_argument("--seeds",type=int,default=5,
+                help="so seed cho ensemble NHITS/NBEATSx (mac dinh 5); Chronos zero-shot khong dung")
     a=ap.parse_args()
+    seeds = list(range(1, a.seeds + 1))
     print(f"[{_now()}] Load..."); df=load_data(); serie=df[TARGET].astype(float).values
-    rows=[]
-    if not a.skip_dl: run_nhits_nbeatsx(df, a.horizons, rows, a.refit_every)
+    print(f"[ensemble] seeds = {seeds}", flush=True)
+    rows=[]; stability=[]
+    if not a.skip_dl: run_nhits_nbeatsx(df, a.horizons, rows, a.refit_every,
+                                        seeds=seeds, stability_rows=stability)
     if not a.skip_chronos: run_chronos_all(serie, a.horizons, rows, context=a.context, dates=df[DATE_COL].values)
+    if stability:
+        _sd = DL_DIR
+        os.makedirs(_sd, exist_ok=True)
+        _st = pd.DataFrame(stability)
+        _st.to_csv(_sd + "dl_seed_stability_nhits_nbeatsx.csv", index=False)
+        print(f"[done] -> {_sd}dl_seed_stability_nhits_nbeatsx.csv")
+        print(_st.to_string(index=False))
     out=pd.DataFrame(rows)
-    os.makedirs("E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\", exist_ok=True)
-    out.to_csv("E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\dl_comparison.csv", index=False)
+    os.makedirs(DL_DIR, exist_ok=True)
+    out.to_csv(DL_DIR + "dl_comparison.csv", index=False)
     try:
-        stat=pd.read_csv("E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\TS_model\\ts_model_comparison.csv")
-        pd.concat([stat,out],ignore_index=True).sort_values(["h","MAE"]).to_csv("E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\all_comparison.csv",index=False)
+        stat=pd.read_csv(TS_DIR + "ts_model_comparison.csv")
+        pd.concat([stat,out],ignore_index=True).sort_values(["h","MAE"]).to_csv(DL_DIR + "all_comparison.csv",index=False)
     except FileNotFoundError:
-        out.to_csv("E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\all_comparison.csv", index=False)
-    print("\n[done] -> E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\dl_comparison.csv , E:\\FPT\\AI\\SEM8_AI\\DAP391m\\project\\CofPred\\results\\DL_model\\all_comparison.csv")
+        out.to_csv(DL_DIR + "all_comparison.csv", index=False)
+    print(f"\n[done] -> {DL_DIR}dl_comparison.csv , {DL_DIR}all_comparison.csv")
     print(out.to_string(index=False))
 
 if __name__ == "__main__":
