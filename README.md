@@ -129,6 +129,7 @@ The archived release (v1.0) — code and processed dataset — is deposited on Z
 
 ## License and contact
 
-Released under the Creative Commons Attribution 4.0 International (CC BY 4.0) licence, as deposited
-on Zenodo. **Bao Trinh Tan Quang**, AIT Laboratory, FPT University, Da Nang, Vietnam —
-`baottqde170271@fpt.edu.vn`.
+The code and processed dataset in this repository are released under the Creative Commons Attribution
+4.0 International (CC BY 4.0) licence, matching the Zenodo deposit. This licence applies to the
+repository contents only and is independent of any copyright in the associated article.
+**Bao Trinh Tan Quang**, AIT Laboratory, FPT University, Da Nang, Vietnam — `baottqde170271@fpt.edu.vn`.
