@@ -96,3 +96,5 @@ CofPred_Lite_DAP391m/
 compile/
 scripts/analysis/_grid_experiment_pre_fix.py.bak
 chekc.md
+# manuscript LaTeX-table generator (writes to docs/paper/); kept private
+scripts/analysis/gen_paper_tables.py
