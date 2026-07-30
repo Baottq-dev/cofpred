@@ -119,13 +119,13 @@ routes outputs to `results/*_s1`.
   title        = {No Evidence That Off-the-Shelf Complex Models Beat the Random Walk:
                   A Model Confidence Set Analysis of Vietnamese Domestic Robusta Coffee Prices},
   year         = {2026},
-  doi          = {10.5281/zenodo.21701567},
+  doi          = {10.5281/zenodo.21703789},
   howpublished = {\url{https://github.com/Baottq-dev/cofpred}}
 }
 ```
 
 The archived release (v1.0) — code and processed dataset — is deposited on Zenodo:
-<https://doi.org/10.5281/zenodo.21701567>.
+<https://doi.org/10.5281/zenodo.21703789>.
 
 ## License and contact
 
