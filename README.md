@@ -129,7 +129,8 @@ The archived release (v1.0) — code and processed dataset — is deposited on Z
 
 ## License and contact
 
-The code and processed dataset in this repository are released under the Creative Commons Attribution
-4.0 International (CC BY 4.0) licence, matching the Zenodo deposit. This licence applies to the
-repository contents only and is independent of any copyright in the associated article.
+The **code** is released under the MIT License (see [`LICENSE`](LICENSE)); the **processed dataset**
+(`data/processed/gia_cafe_master_full.csv`) is released under the Creative Commons Attribution 4.0
+International (CC BY 4.0) licence. Both apply to the repository contents only and are independent of
+any copyright in the associated article.
 **Bao Trinh Tan Quang**, AIT Laboratory, FPT University, Da Nang, Vietnam — `baottqde170271@fpt.edu.vn`.
