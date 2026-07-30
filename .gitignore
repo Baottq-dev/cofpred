@@ -88,10 +88,11 @@ results/
 reports/
 data/
 !data/processed/gia_cafe_master_full.csv
-CofPred_Lite_DAP391m/CofPred_Lite/data/
-CofPred_Lite_DAP391m/CofPred_Lite/models/
 webapp/
 docs/
 scripts/paper/
 reports/
 CofPred_Lite_DAP391m/
+compile/
+scripts/analysis/_grid_experiment_pre_fix.py.bak
+chekc.md
