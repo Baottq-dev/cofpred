@@ -1,61 +1,56 @@
 # ============================================================
-# CofPred - Coffee Price Prediction Project
-# Requirements
+# CofPred - replication package requirements
+# Versions pinned to the `cofpred` conda environment (Python 3.11.15).
+#
+#   conda create -n cofpred python=3.11
+#   conda activate cofpred
+#   pip install -r requirements.txt
 # ============================================================
 
-# --- Thu thập dữ liệu thời tiết (Open-Meteo) ---
-openmeteo-requests
-requests-cache
-retry-requests
+# --- Core scientific stack ---
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.17.1
+tqdm==4.68.3
 
-# --- HTTP & API ---
-requests
+# --- Machine learning ---
+scikit-learn==1.8.0
+xgboost==3.2.0
+lightgbm==4.6.0
 
-# --- Xử lý & phân tích dữ liệu ---
-numpy
-pandas
-tqdm
+# --- Statistical time series ---
+statsmodels==0.14.6      # ETS, Theta, SARIMAX, VECM, ADF/KPSS, cointegration
+pmdarima==2.1.1          # AutoARIMA
+arch==8.0.0              # GARCH
 
-# --- Machine Learning ---
-scikit-learn
-xgboost
-lightgbm
-statsmodels
-scipy
+# --- Deep learning ---
+neuralforecast==3.1.9    # LSTM, GRU, NHITS, NBEATSx
+# Install the CUDA build of torch SEPARATELY (it is not on PyPI):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# The environment used torch==2.11.0+cu128; on a CPU-only machine use `pip install torch`.
 
-# --- Time Series (Statistical) ---
-pmdarima              # AutoARIMA, SARIMA
-arch                  # GARCH / ARIMA-GARCH
+# --- Foundation model (zero-shot) ---
+chronos-forecasting==2.3.0
+transformers==5.12.1
 
-# --- Time Series (Deep Learning) ---
-neuralforecast        # NHITS, NBEATSx
+# --- Data collection & parsing ---
+requests==2.34.2
+curl-cffi==0.15.0
+beautifulsoup4==4.14.3
+lxml==6.1.0
+yfinance==1.4.1
+openpyxl==3.1.5
 
-# --- Foundation Model (Zero-shot Forecasting) ---
-# Cai qua: pip install chronos-forecasting
-chronos-forecasting   # Amazon Chronos (chronos-bolt-base)
+# --- Plotting ---
+matplotlib==3.10.9
 
-# --- PyTorch (CUDA 12.8 build — danh cho GPU NVIDIA) ---
-# Cai qua index rieng (KHONG dung pip install thong thuong):
-#   pip install torch torchvision torchaudio \
-#       --index-url https://download.pytorch.org/whl/cu128
-# Phien ban da kiem tra: torch==2.11.0+cu128
-# Neu may khong co GPU: pip install torch  (ban CPU binh thuong)
+# --- Notebooks ---
+jupyter==1.1.1
+ipykernel==7.2.0
 
-# --- Notebook ---
-jupyter
-ipykernel
-
-# --- Visualization ---
-matplotlib
-seaborn
-
-# --- Web scraping ---
-curl-cffi
-beautifulsoup4
-lxml
-
-# --- Financial data ---
-yfinance
-
-# --- File formats ---
-openpyxl
+# --- Optional: raw weather re-crawl (scripts/crawl/fetch_weather.py) ---
+# Only needed to re-fetch Open-Meteo data; not required to reproduce the
+# results from the provided master dataset, and not part of the pinned env.
+# openmeteo-requests
+# requests-cache
+# retry-requests
