@@ -1,4 +1,0 @@
-block,T_SPA,SPA_p,best_model,best_tstat
-5,0.4933,0.604,SVR,0.4933
-10,0.5487,0.553,SVR,0.5487
-20,0.5921,0.498,SVR,0.5921
